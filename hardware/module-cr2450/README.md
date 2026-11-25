@@ -29,6 +29,7 @@ Chưa đặt mạch, chưa đo trên bo thật: kiểm tra lại footprint modul
 | `docs/schematic.pdf` | schematic KiCad |
 | `docs/assembly-top.svg`, `docs/assembly-bottom.svg` | bản vẽ lắp ráp: viền linh kiện + ký hiệu (C7 gạch chéo: không lắp) |
 | `docs/pcb-*.png` | ảnh render 3D (không có model linh kiện) và layout 2D |
+| [`enclosure/`](enclosure/README.md) | vỏ in 3D (OpenSCAD + STL): nút ở mặt trên, nắp sau tháo ra thay pin, thành 1,6 mm |
 
 ## 2. Thông số bo
 

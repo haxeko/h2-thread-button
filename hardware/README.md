@@ -27,7 +27,8 @@ hardware/
 │   ├── README.md             thông số, bố trí, lắp ráp của bo
 │   ├── matter-button-module-cr2450.kicad_{pro,sch,pcb}, lib/, fp-lib-table, sym-lib-table   (sinh ra)
 │   ├── fab/                  Gerber, BOM, CPL (sinh ra), bom-vi.csv (viết tay)
-│   └── docs/                 schematic.pdf, bản vẽ lắp ráp, ảnh (sinh ra)
+│   ├── docs/                 schematic.pdf, bản vẽ lắp ráp, ảnh (sinh ra)
+│   └── enclosure/            vỏ in 3D: case.scad (OpenSCAD, có tham số), shell/cover/button.stl
 ├── module-cr123a/            cùng cấu trúc
 └── module-cr123a-mini/       cùng cấu trúc; design.py sửa thêm mạch chung (bỏ JP1/JP2, đổi chân LED và đo pin)
 ```
