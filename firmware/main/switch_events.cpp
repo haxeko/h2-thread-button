@@ -104,7 +104,9 @@ void switch_events_factory_reset(void)
 
 /* CHIP task. Not commissioned: BLE + DNS-SD (first pairing). Commissioned: BLE was released after commissioning
  * (CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING), so DNS-SD over Thread only: enough for a second controller with the
- * original QR / manual code. A controller's own "share / pairing mode" (enhanced window) is preferred for that. */
+ * original QR / manual code. Opened here by the device itself (pairing presses), it needs no command to reach the
+ * sleeping device in time, which is where a controller's own "pairing mode" / "share" can time out (SIT: one poll
+ * every 15 s). While the window is open the CommissioningWindowManager keeps the ICD in Active mode (200 ms polls). */
 static void open_commissioning_window()
 {
     chip::Server &server = chip::Server::GetInstance();
@@ -164,6 +166,7 @@ static void handle_uncommissioned(ButtonEvent type, uint8_t count, ButtonAction 
             open_commissioning_window();
         }
         break;
+    case ButtonEvent::MultiDone: // pairing presses: the window is already open since the first release
     case ButtonEvent::LongRelease:
         handle_maintenance(action);
         break;
@@ -540,6 +543,7 @@ static void handle_gesture(intptr_t packed)
 #else
         logged = emit_events(sw, type, count);
 #endif
+        handle_maintenance(action); // pairing presses: commissioning window
         battery_hint();
         break;
     }
@@ -563,7 +567,7 @@ static void handle_gesture(intptr_t packed)
         } else {
             logged = emit_events(sw, type, count);
         }
-        // A maintenance hold (pairing window, factory reset) is not an automation trigger to send again
+        // A maintenance hold (factory reset) is not an automation trigger to send again
         gesture_end(action == ButtonAction::None);
 #else
         logged = emit_events(sw, type, count);

@@ -19,8 +19,9 @@
  * subscribes within CONFIG_SWITCH_REPLAY_WINDOW_S (gesture_replay.h).
  *
  * Not commissioned: a short press (re)opens the BLE commissioning window instead.
- * Hold 10 s then release: open a commissioning window (Thread/DNS-SD if commissioned, for a second controller).
- * Hold 20 s then release: factory reset. Held > 40 s: cancelled (stuck button).
+ * 3 presses (BUTTON_PAIRING_PRESSES): open a commissioning window (Thread/DNS-SD if commissioned, for a second
+ * controller); reported as an aborted multi press (count 0), which controllers ignore.
+ * Hold 10 s then release (BUTTON_FACTORY_RESET_HOLD_MS): factory reset. Held > 40 s: cancelled (stuck button).
  */
 
 #include <esp_err.h>

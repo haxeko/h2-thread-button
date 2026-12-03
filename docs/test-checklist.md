@@ -39,7 +39,7 @@ Log: UART0 115200 baud (TP3/TP4). Các dòng log được nhắc tới: `id_diag
 |---|---|---|---|
 | C1 | Ghép vào **Apple Home** bằng QR (bản SIT) | ghép xong < 2 phút; phụ kiện có 3 mục Single / Double / Long Press; pin hiển thị | |
 | C2 | Ghép vào **Home Assistant** | có Event entity với `multi_press_1`, `multi_press_2`, `long_press`, `long_release`; Battery %, Battery voltage, Identify | |
-| C3 | **Multi-Admin**: Apple → chia sẻ → HA (và ngược lại); thử cả cách giữ nút 10 s | cả hai hệ nhận sự kiện | |
+| C3 | **Multi-Admin**: Apple → chia sẻ → HA (và ngược lại); thử cả cách nhấn nút 3 lần + mã gốc | cả hai hệ nhận sự kiện; ghi lại nếu "Bật chế độ ghép nối" của Apple bị timeout | |
 | C4 | Log `id_diag: SUB established ... min X s max Y s` của từng controller | max = 3600 s (IdleModeDuration). Ghi lại nếu controller ép ngắn hơn (ảnh hưởng tuổi pin, README 9.3) | |
 | C5 | Log `id_diag: ot parent ... rssi_avg=` tại vị trí lắp thật, đã có vỏ | ≥ −80 dBm (nếu thấp hơn: thêm router gần hoặc tăng `THREAD_TX_POWER_DBM`) | |
 | C6 | Identify từ HA / Apple | LED nháy 200/300 ms; dừng đúng lệnh | |
@@ -56,10 +56,10 @@ Log: UART0 115200 baud (TP3/TP4). Các dòng log được nhắc tới: `id_diag
 | D1 | Nhấn một lần × 20 | 20 lần `multi_press_1` (HA), 20 lần cảnh Single Press (Apple); log `switch: Gesture` khớp | |
 | D2 | Nhấn đúp × 20 (khoảng cách 150–300 ms) | 20 lần `multi_press_2`, không lẫn `multi_press_1` | |
 | D3 | Giữ 1,5 s × 20 | `long_press` rồi `long_release`; không có `multi_press_*` | |
-| D4 | Nhấn 3 lần nhanh | không tạo `multi_press_*` (count 0, bị bỏ qua), không treo | |
+| D4 | Nhấn 3 lần nhanh (đã ghép) | không tạo `multi_press_*` (count 0, bị bỏ qua); cửa sổ ghép nối mở (`switch: Commissioning window open for 900 s (Thread/DNS-SD)`), LED nháy 40 ms mỗi 3 s; nhấn 4 lần thì không mở | |
 | D5 | Nhấn rất nhanh liên tục 30 s | không reset, không treo, chuỗi cuối kết thúc đúng | |
-| D6 | Giữ 10 s rồi nhả | LED nháy 100/400 ms sau 10 s; cửa sổ ghép nối mở (`switch: Commissioning window open`) | |
-| D7 | Giữ 20 s rồi nhả | LED nháy 50/100 ms sau 20 s; 3 nháy xác nhận; factory reset | |
+| D6 | Giữ 9 s rồi nhả | chỉ `long_press` / `long_release`, không reset | |
+| D7 | Giữ 10 s rồi nhả | LED nháy 50/100 ms từ giây thứ 10; 3 nháy xác nhận; factory reset | |
 | D8 | Giữ > 40 s rồi nhả | thao tác bảo trì bị huỷ, chỉ có `long_release` | |
 | D9 | Giữ nút khi lắp pin 5 s | factory reset lúc khởi động | |
 | D10 | **Không sót lần nhấn**: 100 lần nhấn đơn cách nhau 1–3 s, đếm trên HA | 100/100 | |
@@ -92,7 +92,7 @@ PPK2/Joulescope ở JP1 (phía pin, nguồn 3,0 V) và ở JP2 (phía 3,3 V). Đ
 | F6 | Điện tích một lần nhấn đơn (từ cạnh nhấn tới khi về sàn), 1 controller và 2 controller | SIT ~3,8 mC / 1 controller; ghi `Q_REPORT`, `Q_BUTTON` | |
 | F7 | Điện tích keep-alive mỗi giờ | ghi lại | |
 | F8 | Dòng khi đang giữ nút 30 s | sàn + ~3,3 µA (qua R6), chip vẫn ngủ | |
-| F9 | Dòng khi cửa sổ ghép nối mở (đã ghép, giữ 10 s) | poll 200 ms; ghi lại; trở về sàn khi đóng cửa sổ | |
+| F9 | Dòng khi cửa sổ ghép nối mở (đã ghép, nhấn 3 lần) | poll 200 ms; ghi lại; trở về sàn khi đóng cửa sổ | |
 | F10 | Đo pin có tải hằng ngày | xung CPU 500 ms ~10 mA, log `battery: Load test ...` | |
 | F11 | Thiết bị **chưa ghép**, sau khi cửa sổ BLE 15 phút đã đóng | log `thread_diag: Thread diagnostics stopped`, ~60 s sau `power: Not commissioned ... Deep-sleep`; dòng ở JP1 ≤ 10 µA (Deep-sleep 7 µA + rò); nhấn nút → khởi động lại, cửa sổ mới. Với `APP_UNCOMMISSIONED_DEEP_SLEEP=n` (debug) bản module ở Light-sleep tốn ~4 mA (BLE còn bật, thạch anh 32 MHz chạy) | |
 | F12 | Bản `pmdiag`: đọc khối `id_diag` (10 phút/lần), các dòng `pm` | `Light sleep` chiếm ≥ 95 % thời gian khi không thao tác; không khoá nào `active` ngoài lúc đo/LED (xem cột active, time) | |
@@ -202,7 +202,7 @@ Bản phát hành, 2 controller (Apple + HA), ~20 lần nhấn/ngày (bằng tay
 
 | # | Cách | Đạt khi | Kết quả |
 |---|---|---|---|
-| N1 | Giữ 20 s | xoá fabric/Thread, mở cửa sổ BLE; `fctry` giữ nguyên (QR của `unique_setup`/`factory` không đổi) | |
+| N1 | Giữ 10 s | xoá fabric/Thread, mở cửa sổ BLE; `fctry` giữ nguyên (QR của `unique_setup`/`factory` không đổi) | |
 | N2 | Giữ khi lắp pin 5 s | như N1 | |
 | N3 | Xoá khỏi controller cuối cùng | như N1 | |
 | N4 | Giữ nút khi lắp pin với pin yếu (boot guard Deep-sleep) | không thức dậy liên tục khi nút đang bị giữ; thức bằng timer sau 1 giờ | |

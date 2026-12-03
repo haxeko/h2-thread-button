@@ -611,19 +611,19 @@ Thông số (Kconfig, menu *Button*):
 | `BUTTON_DEBOUNCE_MS` | 20 | lấy mẫu mức 20 ms sau cạnh đầu tiên; ngắt tắt trong lúc đó |
 | `BUTTON_LONG_PRESS_MS` | 1000 | giữ lần nhấn **đầu tiên** của chuỗi lâu hơn → `LongPress` |
 | `BUTTON_MULTI_PRESS_WINDOW_MS` | 350 | thời gian chờ lần nhấn kế tiếp sau khi nhả |
-| `BUTTON_PAIRING_HOLD_MS` | 10000 | giữ rồi nhả → mở cửa sổ ghép nối |
-| `BUTTON_RESET_HOLD_MS` | 20000 | giữ rồi nhả → factory reset |
+| `BUTTON_PAIRING_PRESSES` | 3 | nhấn đúng chừng ấy lần liên tiếp → mở cửa sổ ghép nối (0 = tắt; phải lớn hơn `SWITCH_MULTI_PRESS_MAX`) |
+| `BUTTON_FACTORY_RESET_HOLD_MS` | 10000 | giữ rồi nhả → factory reset (0 = tắt) |
 | `BUTTON_STUCK_HOLD_MS` | 40000 | giữ lâu hơn → huỷ thao tác bảo trì (vật đè lên nút) |
 
 ```
           ┌────────────────────────── nhả (debounce) ───────────────────────────┐
           ▼                                                                      │
        [Idle] ── nhấn ──► [Pressed] ── nhả ──► [WaitNext] ── hết cửa sổ 350 ms ──┘ MultiDone(n)
-                           │   ▲                  │
+                           │   ▲                  │                      (n = 3: action OpenPairing)
                            │   └──── nhấn (n+1) ──┘
                            │ giữ ≥ 1 s (chỉ khi n = 1)
                            ▼
-                       [LongHeld] ── 10 s: HoldPairing ── 20 s: HoldReset ── 40 s: HoldCancel
+                       [LongHeld] ── 10 s: HoldReset ── 40 s: HoldCancel
                            │
                            └── nhả ──► LongRelease(action) ──► [Idle]
 ```
@@ -639,12 +639,12 @@ FeatureMap mặc định **MS | MSR | MSL | MSM** (0x1E), `MultiPressMax` = 2, `
 | Nhấn một lần (< 1 s) | `InitialPress` → `ShortRelease` → (350 ms sau khi nhả) `MultiPressComplete(1)` | `multi_press_1` | Single Press |
 | Nhấn đúp | `InitialPress`, `ShortRelease`, `InitialPress`, `MultiPressOngoing(2)`, `ShortRelease`, `MultiPressComplete(2)` | `multi_press_2` | Double Press |
 | Giữ ≥ 1 s | `InitialPress` → (1 s) `LongPress` → (khi nhả) `LongRelease` | `long_press`, `long_release` | Long Press |
-| Nhấn 3 lần trở lên | … `MultiPressComplete(0)` (chuỗi bị huỷ, vượt `MultiPressMax`) | bị bỏ qua | bị bỏ qua |
+| **Nhấn 3 lần** | … `MultiPressComplete(0)` (chuỗi bị huỷ, vượt `MultiPressMax`) + **mở cửa sổ ghép nối** | bị bỏ qua | bị bỏ qua |
+| Nhấn 4 lần trở lên | … `MultiPressComplete(0)`, không làm gì thêm | bị bỏ qua | bị bỏ qua |
 | Nhấn ngắn rồi giữ | `InitialPress`, `ShortRelease`, `InitialPress`, `MultiPressOngoing(2)`, `ShortRelease`, `MultiPressComplete(2)` | `multi_press_2` | Double Press |
-| Giữ 10 s rồi nhả | `InitialPress`, `LongPress`, `LongRelease` + mở cửa sổ ghép nối | `long_press`, `long_release` | Long Press |
-| Giữ 20 s rồi nhả | `InitialPress`, `LongPress`, `LongRelease` + factory reset | | |
+| **Giữ 10 s rồi nhả** | `InitialPress`, `LongPress`, `LongRelease` + **factory reset** | `long_press`, `long_release` | Long Press |
 
-`CurrentPosition` = 1 khi đang nhấn, 0 khi nhả. Lưu ý: giữ 10 s / 20 s vẫn phát `LongPress`, nên automation "giữ" trong Apple/HA cũng chạy khi làm thao tác bảo trì.
+`CurrentPosition` = 1 khi đang nhấn, 0 khi nhả. Lưu ý: giữ 10 s vẫn phát `LongPress`, nên automation "giữ" trong Apple/HA cũng chạy ngay trước factory reset. Nhấn 3 lần thì controller không làm gì (chuỗi bị huỷ), nên không lẫn với automation nhấn một lần / nhấn đúp.
 
 Biến thể (menu *Matter Switch*):
 
@@ -656,7 +656,7 @@ Biến thể (menu *Matter Switch*):
 
 ### 6.4 Khi chưa ghép nối
 
-Nhấn ngắn mở lại cửa sổ ghép nối BLE (15 phút); giữ 10 s / 20 s như trên. Không có controller nên không gửi sự kiện Switch.
+Nhấn ngắn (hoặc nhấn 3 lần) mở lại cửa sổ ghép nối BLE (15 phút); giữ 10 s là factory reset như trên. Không có controller nên không gửi sự kiện Switch.
 
 ### 6.5 Năng lượng của nút
 
@@ -699,7 +699,7 @@ Nhờ vậy mỗi cử chỉ tới controller dưới dạng sự kiện thật 
 - cử chỉ mới thay thế cử chỉ đang chờ (bấm lại vì sốt ruột chỉ cho một hành động);
 - không gửi lại khi còn controller khác đang subscribe (sự kiện không tách theo fabric: gửi lại sẽ tới controller khoẻ lần thứ hai);
 - cử chỉ đã được một controller xác nhận thì không gửi lại, kể cả khi subscription bị đóng hay thay ngay sau đó;
-- giữ 10 s / 20 s (mở cửa sổ ghép nối, factory reset) và chuỗi vượt `MultiPressMax` không bao giờ được gửi lại.
+- giữ 10 s (factory reset) và chuỗi vượt `MultiPressMax` (kể cả nhấn 3 lần để mở cửa sổ ghép nối) không bao giờ được gửi lại.
 
 Giới hạn: hành động có thể tới trễ vài giây (tối đa 30 s); khi controller không subscribe lại trong 30 s (Thread vừa attach lại mà controller chưa biết, hub thật sự tắt) thì lần bấm vẫn mất; trường hợp hiếm controller đã nhận report nhưng mọi xác nhận của nó đều mất trên đường về rồi nó subscribe lại trong 30 s thì hành động chạy hai lần. Home Assistant: chưa kiểm chứng nó có chạy trigger cho sự kiện trong priming report hay không; nếu có thì sẽ thấy hai lần kích hoạt, khi đó đặt `SWITCH_REPLAY_WINDOW_S=0`. Tính năng cần `SWITCH_MULTI_PRESS=y` và `SWITCH_FORCE_EVENT_DELIVERY=y` (đều là mặc định).
 
@@ -779,7 +779,7 @@ Mục [2.5](#25-đo-pin-gần-như-không-tốn-dòng). Tóm tắt: số đo lú
 
 | Cách | Thao tác | LED |
 |---|---|---|
-| Giữ nút | giữ **20 s** (LED nháy 50/100 ms) rồi nhả | 3 nháy 150 ms rồi khởi động lại |
+| Giữ nút | giữ **10 s** (từ giây thứ 10 LED nháy nhanh 50/100 ms) rồi nhả; giữ quá 40 s thì huỷ | 3 nháy 150 ms rồi khởi động lại |
 | Lúc lắp pin | giữ nút trong khi lắp pin, tiếp tục giữ **5 s** | nháy nhanh trong lúc chờ |
 | Từ controller | xoá thiết bị khỏi hệ cuối cùng (fabric cuối) → tự reset sau 1 s; nếu lúc đó cửa sổ ghép nối đang mở thì reset khi cửa sổ đóng mà vẫn chưa có hệ nào | |
 | Lệnh (bản debug) | `matter device factoryreset` | |
@@ -789,7 +789,7 @@ Factory reset xoá fabric, thông tin mạng Thread, cấu hình (NVS) rồi m�
 ### 7.6 Commissioning
 
 - **Chưa ghép nối:** sau khi lắp pin, cửa sổ ghép nối BLE + DNS-SD mở **15 phút**, LED nháy 40 ms mỗi 3 s. Hết giờ mà chưa ghép → **thiết bị ngủ sâu (Deep-sleep, ~7 µA)**; nhấn nút → khởi động lại và mở cửa sổ 15 phút mới. Lý do: khi BLE còn bật (esp-matter chỉ tắt BLE sau khi đã có fabric), đồng hồ ngủ của BLE là thạch anh 32 MHz chính (bản module không có thạch anh 32 kHz, `CONFIG_BT_LE_LP_CLK_SRC_MAIN_XTAL`) nên Light-sleep tốn **~4 mA** thay vì ~25 µA (bảng trong README `examples/bluetooth/nimble/power_save` của ESP-IDF: ESP32-H2 light sleep với main XTAL 4,0 mA, với thạch anh 32 kHz 24 µA). Một đêm chưa ghép nối ở Light-sleep tốn ~40–50 mAh, gần một phần mười viên CR2450. `CONFIG_APP_UNCOMMISSIONED_DEEP_SLEEP` (mặc định bật; bản debug tắt để giữ console).
-- **Đã ghép nối, thêm hệ thứ hai (Multi-Admin):** ưu tiên chức năng chia sẻ của hệ đang quản lý (Apple Home: *Bật chế độ ghép nối*; HA: *Share device*). Hoặc **giữ nút 10 s** rồi nhả → mở cửa sổ 15 phút với mã gốc, chỉ qua Thread/DNS-SD (BLE đã tắt sau lần ghép đầu, `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING`).
+- **Đã ghép nối, thêm hệ thứ hai (Multi-Admin):** **nhấn nút 3 lần** → thiết bị tự mở cửa sổ 15 phút với mã gốc, chỉ qua Thread/DNS-SD (BLE đã tắt sau lần ghép đầu, `CONFIG_USE_BLE_ONLY_FOR_COMMISSIONING`), rồi nhập mã gốc ở hệ thứ hai. Cách này không bị timeout: không có lệnh nào phải tới được thiết bị đang ngủ. Chức năng chia sẻ của hệ đang quản lý (Apple Home: *Bật chế độ ghép nối*; HA: *Share device*) phải gửi lệnh `OpenCommissioningWindow` tới thiết bị, lệnh chờ ở parent tới lần poll kế tiếp (15 s ở SIT, 120 s ở LIT), và Apple Home thường hết giờ trước. HA thường làm được; mã của nó dùng một lần, còn mã gốc thì ai ở gần trong 15 phút cũng ghép được.
 - Khi cửa sổ ghép nối mở, ICD giữ Active (poll 200 ms): mỗi cửa sổ 15 phút tốn ~1,1 C (~0,4 mAh từ pin). Đóng sớm bằng cách ghép xong.
 
 ### 7.7 OTA
@@ -938,7 +938,7 @@ Log khi khởi động ở trạng thái chưa ghép nối in lại mã QR. Bả
 
 **Home Assistant:** cần Matter Server add-on và Thread Border Router (OpenThread Border Router add-on + ZBT-1/SkyConnect, hoặc BR của Apple/Google đã chia sẻ thông tin mạng). Ứng dụng HA trên điện thoại → *Settings → Devices & services → Add device → Add Matter device* → quét QR. Thiết bị có thực thể **Event** (loại `multi_press_1`, `multi_press_2`, `long_press`, `long_release`), cảm biến **Battery** (%) và **Battery voltage**, nút **Identify**. Automation: *Trigger → Entity → Event → chọn thực thể → Event type*. Bản LIT cần Matter Server add-on ≥ 9.1.0 (matter.js, hỗ trợ thử nghiệm *Battery Saving* cho thiết bị ICD). Log của nút cho biết chế độ thực tế: `power: Every fabric has a Check-In client: LIT allowed` hoặc `power: A fabric has no Check-In client: staying in SIT mode`.
 
-**Multi-Admin (Apple + HA):** ghép vào hệ thứ nhất, rồi dùng chức năng chia sẻ của hệ đó để lấy mã cho hệ thứ hai, hoặc giữ nút 10 s (mục 7.6). Mỗi controller thêm ~1 report keep-alive/giờ và 3 report/lần nhấn (bảng 9.1).
+**Multi-Admin (Apple + HA):** ghép vào hệ thứ nhất, rồi **nhấn nút 3 lần** và nhập mã gốc ở hệ thứ hai, hoặc dùng chức năng chia sẻ của hệ thứ nhất (với Apple Home dễ bị timeout, mục 7.6). Mỗi controller thêm ~1 report keep-alive/giờ và 3 report/lần nhấn (bảng 9.1).
 
 Nếu app ghép xong bước BLE nhưng báo không tìm thấy thiết bị: điện thoại và Border Router phải cùng mạng LAN, router Wi-Fi bật IPv6 và mDNS; mỗi lần thử lại thì factory reset. Chẩn đoán qua log `thread_diag` (10 s/lần, chỉ khi chưa ghép và cửa sổ ghép nối đang mở) và `id_diag`, cùng định dạng với [`matter-relay-switch`](../matter-relay-switch/README.md#xử-lý-sự-cố-điện-thoại-không-tìm-thấy-thiết-bị).
 
@@ -1060,8 +1060,8 @@ py tools\battery_model.py --breakdown
 | 10 | Mất Border Router lâu | nút offline; tốn pin cho re-attach | tạm dừng Thread sau 30 phút, thử lại 30 phút → 4 giờ, nhấn nút thử ngay; nên có ≥ 2 Border Router/router | checklist J |
 | 11 | Sự kiện nhấn khi mất mạng hoặc mất subscription bị mất (Apple coi sự kiện đọc lại là lịch sử) | automation không chạy; lần bấm đầu sau sự cố chỉ "kết nối lại" | gửi lại cử chỉ khi controller subscribe lại trong 30 s (mục 6.7); quá 30 s vẫn mất; khuyến nghị nhiều Border Router | checklist J9–J12, host test |
 | 12 | Độ trễ "nhấn một lần" > 300 ms do cửa sổ nhấn đúp | automation chậm ~0,35 s | giảm `BUTTON_MULTI_PRESS_WINDOW_MS`, hoặc tắt nhấn đúp | checklist E |
-| 13 | Nút bị đè liên tục (trong túi, dưới vật nặng) | phát `LongPress`; nếu đủ 20 s rồi nhả thì factory reset | giữ > 40 s thì huỷ thao tác bảo trì; chip vẫn ngủ khi đang giữ (chỉ 3,3 µA qua R6) | host test, checklist D |
-| 14 | Giữ 10/20 s cũng phát `LongPress`/`LongRelease` | automation "giữ" chạy khi bảo trì | ghi chú cho người dùng; có thể tắt bằng `BUTTON_PAIRING_HOLD_MS = 0` / `RESET_HOLD_MS = 0` (còn factory reset lúc lắp pin) | checklist D |
+| 13 | Nút bị đè liên tục (trong túi, dưới vật nặng) | phát `LongPress`; nếu đủ 10 s rồi nhả thì factory reset | giữ > 40 s thì huỷ thao tác bảo trì; chip vẫn ngủ khi đang giữ (chỉ 3,3 µA qua R6) | host test, checklist D |
+| 14 | Giữ 10 s (factory reset) cũng phát `LongPress`/`LongRelease` | automation "giữ" chạy khi reset | ghi chú cho người dùng; có thể tắt bằng `BUTTON_FACTORY_RESET_HOLD_MS = 0` (còn factory reset lúc lắp pin). Nhấn 3 lần (mở cửa sổ ghép nối) không kích hoạt automation nào | checklist D |
 | 15 | Nhiều bo dùng chung mã test / chép NVS | ghép nhầm bo, trùng danh tính | `unique_setup` hoặc `factory`; không chép NVS; ghép từng bo | checklist K |
 | 16 | Chứng chỉ test | cảnh báo "chưa chứng nhận", không bán được | PAI/CD thật + VID riêng khi thương mại hoá | — |
 | 17 | OTA tốn 1–5 mAh [AS] và lâu trên SED | pin giảm 0,5–3 % mỗi lần cập nhật | chỉ tải khi pin OK; hỏi 1 lần/ngày; rollback nếu image mới không vào mạng | checklist M |

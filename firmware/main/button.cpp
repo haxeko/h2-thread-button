@@ -29,6 +29,11 @@ static constexpr bool k_internal_pullup = false;
 #endif
 
 static_assert(SOC_RTCIO_PIN_COUNT > 0, "the button needs an LP IO EXT1 wakeup source");
+#if CONFIG_SWITCH_MULTI_PRESS
+// The pairing presses must be a sequence controllers ignore (aborted multi press), not a gesture for automations
+static_assert(CONFIG_BUTTON_PAIRING_PRESSES == 0 || CONFIG_BUTTON_PAIRING_PRESSES > CONFIG_SWITCH_MULTI_PRESS_MAX,
+              "BUTTON_PAIRING_PRESSES must be greater than SWITCH_MULTI_PRESS_MAX (or 0)");
+#endif
 
 static bool s_gpio_ready = false;
 static TaskHandle_t s_task = nullptr;
@@ -91,8 +96,13 @@ static void button_task(void *)
 #else
     cfg.multi_press_window_ms = 0;
 #endif
-    cfg.pairing_hold_ms = CONFIG_BUTTON_PAIRING_HOLD_MS;
-    cfg.reset_hold_ms = CONFIG_BUTTON_RESET_HOLD_MS;
+#if CONFIG_SWITCH_MULTI_PRESS
+    cfg.pairing_presses = CONFIG_BUTTON_PAIRING_PRESSES;
+#else
+    cfg.pairing_presses = 0; // no press counting
+#endif
+    cfg.pairing_hold_ms = 0; // the pairing window is opened by presses (BUTTON_PAIRING_PRESSES)
+    cfg.reset_hold_ms = CONFIG_BUTTON_FACTORY_RESET_HOLD_MS;
     cfg.stuck_hold_ms = CONFIG_BUTTON_STUCK_HOLD_MS;
 
     // Held at start (boot-time reset gesture, handled in app_main): its release produces no gesture

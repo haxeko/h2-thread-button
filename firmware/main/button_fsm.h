@@ -1,8 +1,8 @@
 #pragma once
 
 /*
- * Button gesture state machine: debounce, single / multi press, long press and the maintenance holds
- * (pairing window, factory reset). Pure C++17 with no ESP-IDF dependency, so it runs in the host test
+ * Button gesture state machine: debounce, single / multi press, long press and the maintenance gestures
+ * (pairing window: N presses; factory reset: hold). Pure C++17 with no ESP-IDF dependency, so it runs in the host test
  * (test/host/test_button_fsm.cpp); button.cpp feeds it from the GPIO interrupt and the task timeouts.
  *
  * Time is in milliseconds from any monotonic clock. The driver calls:
@@ -16,12 +16,14 @@
  *   long press     Press(1) ... LongStart(1) ... LongRelease(1)          (no MultiDone after a long press)
  *   short + long   Press(1) Release(1) Press(2) ...... Release(2) MultiDone(2): only the first press of a
  *                  sequence can become a long press
- *   3 presses      ... Press(3) Release(3) MultiDone(3): counting goes on past multi_press_max, the Matter
- *                  layer reports such a sequence with a count of 0
- *   hold 10 s      ... LongStart, HoldPairing, (release) LongRelease(action = OpenPairing)
- *   hold 20 s      ... HoldPairing, HoldReset, (release) LongRelease(action = FactoryReset)
+ *   3 presses      ... Press(3) Release(3) MultiDone(3, action = OpenPairing): counting goes on past
+ *                  multi_press_max, the Matter layer reports such a sequence with a count of 0; exactly
+ *                  pairing_presses presses (default 3) open a commissioning window, any other count nothing
+ *   hold 10 s      ... LongStart, HoldReset, (release) LongRelease(action = FactoryReset)
  *   hold > 40 s    ... HoldReset, HoldCancel, (release) LongRelease(action = None): stuck button / accident
- * With multi_press_window_ms == 0 no MultiDone is produced (single presses end at Release).
+ * Optional pairing hold (pairing_hold_ms, off by default; must be shorter than reset_hold_ms):
+ *                  ... LongStart, HoldPairing, (release) LongRelease(action = OpenPairing), then HoldReset
+ * With multi_press_window_ms == 0 no MultiDone is produced (single presses end at Release): no pairing presses.
  */
 
 #include <stddef.h>
@@ -31,15 +33,16 @@ struct ButtonFsmConfig {
     uint32_t debounce_ms = 20;
     uint32_t long_press_ms = 1000;
     uint32_t multi_press_window_ms = 350; // 0: multi-press detection off
-    uint32_t pairing_hold_ms = 10000;     // 0: no pairing hold
-    uint32_t reset_hold_ms = 20000;       // 0: no reset hold
+    uint8_t pairing_presses = 3;          // presses that open a commissioning window (MultiDone), 0: off
+    uint32_t pairing_hold_ms = 0;         // hold that opens a commissioning window, 0: off
+    uint32_t reset_hold_ms = 10000;       // hold for a factory reset, 0: off
     uint32_t stuck_hold_ms = 40000;       // a hold this long cancels the maintenance action
 };
 
 enum class ButtonEvent : uint8_t {
     Press,       // debounced press; count = position in the multi-press sequence (1 = first)
     Release,     // debounced release of a short press; count as above
-    MultiDone,   // multi-press sequence finished; count = total presses (may exceed MultiPressMax)
+    MultiDone,   // multi-press sequence finished; count = total presses (may exceed MultiPressMax), action set
     LongStart,   // first press of a sequence held for long_press_ms
     LongRelease, // released after LongStart; hold_ms and action are set
     HoldPairing, // still held at pairing_hold_ms (show it on the LED; acts on release)
@@ -53,7 +56,7 @@ struct ButtonEventInfo {
     ButtonEvent type;
     uint8_t count;
     uint32_t hold_ms;    // Release / LongRelease: how long the button was held
-    ButtonAction action; // LongRelease only
+    ButtonAction action; // MultiDone (OpenPairing) and LongRelease only
 };
 
 class ButtonFsm

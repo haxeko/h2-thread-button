@@ -155,7 +155,8 @@ void ButtonFsm::OnGestureDeadline(int64_t t, ButtonEventInfo *out, size_t &n)
         break;
     case State::WaitNext:
         mState = State::Idle;
-        Emit(out, n, ButtonEvent::MultiDone, mCount);
+        Emit(out, n, ButtonEvent::MultiDone, mCount, 0,
+             mCfg.pairing_presses && mCount == mCfg.pairing_presses ? ButtonAction::OpenPairing : ButtonAction::None);
         break;
     case State::LongHeld:
         switch (mMaint) {

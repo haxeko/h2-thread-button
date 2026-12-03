@@ -45,15 +45,28 @@ menu "Button"
             (the event Home Assistant and Apple Home use for single/double press) is sent this long
             after the last release, so it is also the extra latency of a single press.
 
-    config BUTTON_PAIRING_HOLD_MS
-        int "Hold time to open a commissioning window (ms, 0 = off)"
-        range 0 60000
-        default 10000
+    config BUTTON_PAIRING_PRESSES
+        int "Presses that open a commissioning window (0 = off)"
+        depends on SWITCH_MULTI_PRESS
+        range 0 9
+        default 3
+        help
+            Exactly this many short presses in a row (each within BUTTON_MULTI_PRESS_WINDOW_MS of the
+            previous release) open a commissioning window: BLE + DNS-SD while not commissioned, Thread /
+            DNS-SD with the original setup code once commissioned (a second controller). The device opens
+            it itself, so nothing has to reach the sleeping device in time, unlike a controller's "pairing
+            mode" / "share" command. Must be greater than SWITCH_MULTI_PRESS_MAX: such a sequence is
+            reported as an aborted multi press (count 0), which no controller acts on. Needs
+            SWITCH_MULTI_PRESS (the press counting).
 
-    config BUTTON_RESET_HOLD_MS
+    config BUTTON_FACTORY_RESET_HOLD_MS
         int "Hold time for a factory reset (ms, 0 = off)"
         range 0 60000
-        default 20000
+        default 10000
+        help
+            Hold the button this long, then release it: factory reset (fabrics, Thread network,
+            settings). The LED blinks fast from this point on until the release. LongPress /
+            LongRelease are still reported, so a "hold" automation also runs.
 
     config BUTTON_STUCK_HOLD_MS
         int "Hold time after which the maintenance action is cancelled (ms)"

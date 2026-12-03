@@ -73,7 +73,7 @@ static std::string describe(const std::vector<Got> &got)
             s += ' ';
         }
         s += name(g.type) + std::to_string(g.count);
-        if (g.type == ButtonEvent::LongRelease) {
+        if (g.type == ButtonEvent::LongRelease || g.type == ButtonEvent::MultiDone) {
             s += g.action == ButtonAction::OpenPairing ? "/pair" : g.action == ButtonAction::FactoryReset ? "/reset" : "";
         }
     }
@@ -114,7 +114,8 @@ static void press(std::vector<std::pair<int64_t, bool>> &v, int64_t at, int64_t 
 
 int main()
 {
-    ButtonFsmConfig cfg; // defaults: debounce 20, long 1000, window 350, holds 10/20/40 s
+    ButtonFsmConfig cfg; // defaults: debounce 20, long 1000, window 350, 3 presses = pairing, reset hold 10 s,
+                         // stuck 40 s, no pairing hold
 
     {
         std::vector<std::pair<int64_t, bool>> v;
@@ -135,12 +136,48 @@ int main()
         expect_true("double press: MultiDone 350 ms after the 2nd release", got.size() == 5 && got[4].t == 450 + 350);
     }
     {
-        // The Matter layer turns a count above MultiPressMax into 0 (TC-SWTCH-2.6 step 6)
+        // The Matter layer turns a count above MultiPressMax into 0 (TC-SWTCH-2.6 step 6); 3 presses = pairing
         std::vector<std::pair<int64_t, bool>> v;
         press(v, 100, 80);
         press(v, 300, 80);
         press(v, 500, 80);
-        expect("triple press keeps counting", run(cfg, false, v, 2000), "P1 R1 P2 R2 P3 R3 M3");
+        auto got = run(cfg, false, v, 2000);
+        expect("triple press: pairing", got, "P1 R1 P2 R2 P3 R3 M3/pair");
+        expect_true("triple press: MultiDone 350 ms after the 3rd release", got.size() == 7 && got[6].t == 580 + 350);
+    }
+    {
+        std::vector<std::pair<int64_t, bool>> v;
+        press(v, 100, 80);
+        press(v, 300, 80);
+        press(v, 500, 80);
+        press(v, 700, 80);
+        expect("4 presses: nothing (exactly 3 open the window)", run(cfg, false, v, 2000),
+               "P1 R1 P2 R2 P3 R3 P4 R4 M4");
+    }
+    {
+        // A gap longer than the window splits the sequence: 2 + 1 presses, no pairing
+        std::vector<std::pair<int64_t, bool>> v;
+        press(v, 100, 80);
+        press(v, 300, 80);
+        press(v, 900, 80);
+        expect("2 presses, pause, 1 press: no pairing", run(cfg, false, v, 2000), "P1 R1 P2 R2 M2 P1 R1 M1");
+    }
+    {
+        // The third press held: later presses never become long presses, still 3 presses
+        std::vector<std::pair<int64_t, bool>> v;
+        press(v, 100, 80);
+        press(v, 300, 80);
+        press(v, 500, 1500);
+        expect("3 presses, the last one held", run(cfg, false, v, 3000), "P1 R1 P2 R2 P3 R3 M3/pair");
+    }
+    {
+        ButtonFsmConfig c = cfg;
+        c.pairing_presses = 0;
+        std::vector<std::pair<int64_t, bool>> v;
+        press(v, 100, 80);
+        press(v, 300, 80);
+        press(v, 500, 80);
+        expect("pairing presses off", run(c, false, v, 2000), "P1 R1 P2 R2 P3 R3 M3");
     }
     {
         // Gap longer than the window: two separate single presses
@@ -170,18 +207,20 @@ int main()
     }
     {
         std::vector<std::pair<int64_t, bool>> v;
-        press(v, 100, 12000);
-        expect("hold 12 s: pairing", run(cfg, false, v, 15000), "P1 L1 HP1 LR1/pair");
+        press(v, 100, 9000);
+        expect("hold 9 s: long press only", run(cfg, false, v, 12000), "P1 L1 LR1");
     }
     {
         std::vector<std::pair<int64_t, bool>> v;
-        press(v, 100, 25000);
-        expect("hold 25 s: factory reset", run(cfg, false, v, 30000), "P1 L1 HP1 HR1 LR1/reset");
+        press(v, 100, 12000);
+        auto got = run(cfg, false, v, 15000);
+        expect("hold 12 s: factory reset", got, "P1 L1 HR1 LR1/reset");
+        expect_true("hold 12 s: HoldReset at 10 s", got.size() == 4 && got[2].t == 100 + 10000);
     }
     {
         std::vector<std::pair<int64_t, bool>> v;
         press(v, 100, 45000);
-        expect("hold 45 s: stuck, cancelled", run(cfg, false, v, 50000), "P1 L1 HP1 HR1 HC1 LR1");
+        expect("hold 45 s: stuck, cancelled", run(cfg, false, v, 50000), "P1 L1 HR1 HC1 LR1");
     }
     {
         std::vector<std::pair<int64_t, bool>> v = {{100, true}, {105, false}};
@@ -213,11 +252,24 @@ int main()
         expect("multi-press off", run(c, false, v, 2000), "P1 R1");
     }
     {
+        // Optional pairing hold before the reset hold (not used by the firmware, kept configurable)
         ButtonFsmConfig c = cfg;
-        c.pairing_hold_ms = 0;
+        c.pairing_hold_ms = 10000;
+        c.reset_hold_ms = 20000;
         std::vector<std::pair<int64_t, bool>> v;
-        press(v, 100, 22000);
-        expect("no pairing hold: reset hold only", run(c, false, v, 30000), "P1 L1 HR1 LR1/reset");
+        press(v, 100, 12000);
+        expect("pairing hold 10 s", run(c, false, v, 15000), "P1 L1 HP1 LR1/pair");
+        v.clear();
+        press(v, 100, 25000);
+        expect("pairing hold, then reset hold 20 s", run(c, false, v, 30000), "P1 L1 HP1 HR1 LR1/reset");
+    }
+    {
+        // A pairing hold not shorter than the reset hold is dropped
+        ButtonFsmConfig c = cfg;
+        c.pairing_hold_ms = 10000;
+        std::vector<std::pair<int64_t, bool>> v;
+        press(v, 100, 12000);
+        expect("pairing hold = reset hold: reset only", run(c, false, v, 15000), "P1 L1 HR1 LR1/reset");
     }
     {
         // Bounce long enough to be sampled mid-bounce: the level read at the end of the window decides,
